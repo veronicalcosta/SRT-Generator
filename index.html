@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<title>SRT Generator</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 700px; margin: 30px auto; }
+  textarea { width: 100%; height: 200px; margin-bottom: 20px; }
+  input { width: 60px; margin-right: 10px; }
+  button { padding: 5px 15px; margin-bottom: 20px; display: inline-block; margin-right: 10px; }
+  .output { background: #f7f7f7; padding: 15px; border-radius: 8px; }
+  pre { background: white; padding: 10px; border-radius: 6px; overflow-x: auto; }
+</style>
+</head>
+<body>
+
+<h2>Generate SRT from Text</h2>
+
+<textarea id="inputText" placeholder="Paste your text here..."></textarea>
+
+<label>Min characters per block:</label>
+<input type="number" id="minChars" value="120">
+<label>Max characters per block:</label>
+<input type="number" id="maxChars" value="300">
+
+<button onclick="generateSRT()">Generate SRT</button>
+<button onclick="downloadSRT()">Download SRT</button>
+
+<div class="output">
+  <pre id="srtOutput"></pre>
+</div>
+
+<script>
+function generateSRT() {
+  const text = document.getElementById("inputText").value.trim();
+  const minChars = parseInt(document.getElementById("minChars").value);
+  const maxChars = parseInt(document.getElementById("maxChars").value);
+  const output = document.getElementById("srtOutput");
+  output.textContent = "";
+
+  if (!text) return;
+
+  // Split text into sentences by full stop (keeping the stop)
+  let sentences = text.replace(/\n+/g, " ").split(/(?<=\.)\s+/);
+
+  let blocks = [];
+  let temp = "";
+
+  for (let sentence of sentences) {
+    if (sentence.length > maxChars) {
+      // Split long sentences by commas
+      let parts = sentence.split(/(?<=,)/);
+      let longTemp = "";
+      for (let p of parts) {
+        if ((longTemp + " " + p).trim().length > maxChars) {
+          blocks.push(longTemp.trim());
+          longTemp = p;
+        } else {
+          longTemp += " " + p;
+        }
+      }
+      if (longTemp.trim().length > 0) blocks.push(longTemp.trim());
+      continue;
+    }
+
+    if ((temp + " " + sentence).trim().length < maxChars) {
+      temp += " " + sentence;
+    } else {
+      blocks.push(temp.trim());
+      temp = sentence;
+    }
+  }
+  if (temp.trim().length > 0) blocks.push(temp.trim());
+
+  // Ensure minimum characters per block
+  let finalBlocks = [];
+  let buffer = "";
+  for (let b of blocks) {
+    if (b.length < minChars) {
+      buffer += " " + b;
+    } else {
+      if (buffer.trim().length > 0) {
+        finalBlocks.push(buffer.trim());
+        buffer = "";
+      }
+      finalBlocks.push(b);
+    }
+  }
+  if (buffer.trim().length > 0) finalBlocks.push(buffer.trim());
+
+  // Build SRT with estimated reading duration
+  let srt = "";
+  let startTime = 0; // seconds
+  let blockNumber = 1;
+
+  finalBlocks.forEach(block => {
+    let wordCount = block.split(/\s+/).length;
+    let duration = wordCount / 1.5; // ~200 wpm reading speed
+    let endTime = startTime + duration;
+
+    function toSRTTime(sec) {
+      let h = Math.floor(sec / 3600);
+      let m = Math.floor((sec % 3600) / 60);
+      let s = Math.floor(sec % 60);
+      let ms = Math.floor((sec % 1) * 1000);
+      return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')},${String(ms).padStart(3,'0')}`;
+    }
+
+    srt += `${blockNumber}\n${toSRTTime(startTime)} --> ${toSRTTime(endTime)}\n${block}\n\n`;
+
+    startTime = endTime;
+    blockNumber++;
+  });
+
+  output.textContent = srt;
+}
+
+function downloadSRT() {
+  const content = document.getElementById("srtOutput").textContent.trim();
+  if (!content) return;
+
+  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "subtitles.srt";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+
+  URL.revokeObjectURL(url);
+}
+</script>
+
+</body>
+</html>
